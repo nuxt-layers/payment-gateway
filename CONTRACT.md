@@ -72,7 +72,7 @@ export interface PaymentGateway<C> {
   booking: BookingPaymentFacet                          // §12
   subscription: SubscriptionPaymentGatewayFacetV1.Service // §12
   integrationsDestination: ProviderEvidenceDestination  // §8.2
-  tasks: readonly { name: string; every: string; run(context: C, occurrence: Occurrence): Promise<Result<JobReceipt>> }[]
+  tasks: readonly { name: string; every: number; run(context: C): Promise<Result<JobReceipt>> }[]   // every: seconds
   relay(context: C, input: { cursor?: string; limit: number }): Promise<Result<RelayReceipt>>
   resources: Resources                                  // permissions, settings, errors, events, routes, messages, help
   readiness(context: C): Promise<Result<Health>>
@@ -83,7 +83,7 @@ export declare class PaymentGatewayCompositionError extends Error { readonly cod
 export declare function migratePaymentGateway(input: { pool: import('pg').Pool; runtimeRole: string }): Promise<{ applied: readonly string[] }>
 ```
 
-The Nuxt layer is configured through one call, `composePaymentGatewayNuxt(nitroApp, options)`, returning the same object. Composition is all or nothing and once per application instance; a second call with different options refuses. Start-up checks schema version, resources, secret, profile and adapter compatibility and the ports each mode needs, and throws `PaymentGatewayCompositionError` otherwise. There is no in-memory, simulated or permissive fallback. Migrations run under a separate owner migration identity, never at request time; the runtime identity has no schema ownership or row-security bypass. `shutdown` stops admission, releases fenced leases after their checkpoint, leaves in-flight dispatch `unknown` and drains the outbox within the grace period.
+The Nuxt layer is configured through one call, exported by `…/server`, `composePaymentGatewayNuxt<C>(nitroApp: unknown, options: PaymentGatewayOptions<C>): Promise<PaymentGateway<C>>`, returning the same object. Composition is all or nothing and once per application instance; a second call with different options refuses. Start-up checks schema version, resources, secret, profile and adapter compatibility and the ports each mode needs, and throws `PaymentGatewayCompositionError` otherwise. There is no in-memory, simulated or permissive fallback. Migrations run under a separate owner migration identity, never at request time; the runtime identity has no schema ownership or row-security bypass. `shutdown` stops admission, releases fenced leases after their checkpoint, leaves in-flight dispatch `unknown` and drains the outbox within the grace period.
 
 | Mode | Adds | Additionally requires |
 |---|---|---|
@@ -117,7 +117,7 @@ Declared through Configuration with the prefix `payment-gateway.`. Precedence: i
 | `callbackMaxBytes`, `replayToleranceSeconds` | integer, 1048576, 300 | 1024–1048576, 30–300 |
 | `presentationEnabled`, `httpEnabled` | boolean, `false` | Installation only |
 | `informationHandoffEnabled`, `informationTtlSeconds` | boolean `false`; integer 900 | 60–1800; narrower scopes may only disable or shorten |
-| `returnOrigins` | allowlist of `{origin, path}`, empty | Exact HTTPS origin and path; sandbox loopback only in a qualified environment; no hand-off without a match |
+| `returnOrigins` | allowlist of `{id, origin, path}`, empty | Exact HTTPS origin and path, selected by `id`; sandbox loopback only in a qualified environment; no hand-off without a match |
 | `reportWindowDays`, `exportLimit` | integer, 31, 10000 | 1–31, 1–10000 |
 
 ## 4. Host passes
@@ -171,7 +171,7 @@ export interface SettingsPort {
 }
 export interface PartyPort {
   getParty(input: { scope: Scope; party: Ref; asOf: Instant }): Promise<Qualified<{ usable: boolean }>>
-  checkRepresentation(input: { scope: Scope; represented: Ref; representative: Ref; action: RepresentationAction
+  checkRepresentation(input: { scope: Scope; represented: Ref; representative: Ref; action: RepresentationAction; resource: Ref
     money?: Money; asOf: Instant; qualification?: string }): Promise<Qualified<{ result: 'supported' | 'not-supported' | 'indeterminate'; outstanding: readonly Ref[] }>>
 }
 export type RepresentationAction = 'payment-gateway.connection.manage' | 'payment-gateway.collect' | 'payment-gateway.capture' | 'payment-gateway.reverse' | 'payment-gateway.refund'
@@ -270,10 +270,10 @@ export interface PaymentService<C> {
   getMovementEvidence(c: C, i: PageInput & { id: Id }): Promise<Result<Page<Evidence>>>
   previewCommand(c: C, i: CommandPreviewInput): Promise<Result<CommandPreview>>
   capture(c: C, i: CommandInput): Promise<Result<Command>>
-  void(c: C, i: CommandInput): Promise<Result<Command>>
-  cancel(c: C, i: CommandInput): Promise<Result<Command>>
-  refund(c: C, i: CommandInput & { captureId?: Id; reason: string }): Promise<Result<Command>>
-  beginCustomerAction(c: C, i: Mutation & { id: Id }): Promise<Result<HandoffAction>>
+  void(c: C, i: ReversalInput): Promise<Result<Command>>
+  cancel(c: C, i: ReversalInput): Promise<Result<Command>>
+  refund(c: C, i: ReversalInput & { captureId?: Id }): Promise<Result<Command>>
+  beginCustomerAction(c: C, i: Mutation & { id: Id; returnTarget?: string }): Promise<Result<HandoffAction>>
   completeCustomerReturn(c: C, i: ReturnInput): Promise<Result<PayerPayment>>
   getSummary(c: C, i: SummaryQuery): Promise<Result<Summary>>
   exportPayments(c: C, i: ExportInput): Promise<Result<ExportFile>>
@@ -281,17 +281,17 @@ export interface PaymentService<C> {
   getConnection(c: C, i: { id: Id }): Promise<Result<Connection>>
   listConnections(c: C, i: PageInput & { status?: ConnectionStatus; currency?: string; method?: MethodKind; merchant?: Ref }): Promise<Result<Page<Connection>>>
   verifyConnection(c: C, i: Mutation & { id: Id; evidence: readonly Ref[] }): Promise<Result<Connection>>
-  activateConnection(c: C, i: Mutation & { id: Id; evidence: readonly Ref[]; replacementFor?: Id; defaultFor?: readonly { currency: string; method: MethodKind }[] }): Promise<Result<Connection>>
-  suspendConnection(c: C, i: Mutation & { id: Id; reason: string }): Promise<Result<Connection>>
-  retireConnection(c: C, i: Mutation & { id: Id; reason: string }): Promise<Result<Connection>>
-  requestMethodSetup(c: C, i: { payer: Ref; connectionId: Id; consent: Ref; idempotencyKey: string }): Promise<Result<MethodSetup>>
+  activateConnection(c: C, i: Mutation & Governed & { id: Id; evidence: readonly Ref[]; replacementFor?: Id; defaultFor?: readonly { currency: string; method: MethodKind }[] }): Promise<Result<Connection>>
+  suspendConnection(c: C, i: Mutation & Governed & { id: Id; reason: string }): Promise<Result<Connection>>
+  retireConnection(c: C, i: Mutation & Governed & { id: Id; reason: string }): Promise<Result<Connection>>
+  requestMethodSetup(c: C, i: { payer: Ref; connectionId: Id; consent: Ref; returnTarget?: string; idempotencyKey: string }): Promise<Result<MethodSetup>>
   completeMethodReturn(c: C, i: ReturnInput): Promise<Result<Method>>
   listMethods(c: C, i: PageInput & { connectionId?: Id }): Promise<Result<Page<Method>>>
-  detachMethod(c: C, i: Mutation & { id: Id }): Promise<Result<Method>>
+  detachMethod(c: C, i: Mutation & Governed & { id: Id }): Promise<Result<Method>>
   listMandates(c: C, i: PageInput & { payer?: Ref; status?: MandateStatus }): Promise<Result<Page<Mandate>>>
   getMandate(c: C, i: { id: Id }): Promise<Result<Mandate>>
   registerMandate(c: C, i: MandateRegistration): Promise<Result<Mandate>>
-  revokeMandate(c: C, i: Mutation & { id: Id; reason: string }): Promise<Result<Mandate>>
+  revokeMandate(c: C, i: Mutation & Governed & { id: Id; reason: string }): Promise<Result<Mandate>>
   reconcile(c: C, i: ReconcileInput): Promise<Result<JobReceipt>>
   retry(c: C, i: RetryInput): Promise<Result<Command>>
   getJob(c: C, i: { id: Id }): Promise<Result<Job>>
@@ -344,14 +344,14 @@ export interface Totals {
   reservedCapture: Money; reservedRefund: Money; settled?: Money; fees?: Money     // settled and fees: provider-reported only
 }
 export interface Payment {
-  id: Id; revision: Revision; scope: MerchantScope; createdAt: Instant; updatedAt: Instant
+  view: 'full'; id: Id; revision: Revision; scope: MerchantScope; createdAt: Instant; updatedAt: Instant
   source: { ref: Ref; digest?: Digest }; authority: Ref; payer?: Ref
   money: Money; captureMode: 'automatic' | 'manual'; method?: MethodKind; mandateId?: Id; connectionId: Id
   state: PaymentState; certainty: Certainty; inconsistent: boolean; openDispute: boolean
   totals: Totals; actionRequired: boolean; authorisationExpiresAt?: Instant; providerObservedAt?: Instant
 }
 export interface PayerPayment {
-  id: Id; revision: Revision; merchantName: string; money: Money; method?: MethodKind
+  view: 'payer'; id: Id; revision: Revision; merchantName: string; money: Money; method?: MethodKind
   state: PaymentState; certainty: Certainty; actionRequired: boolean; actionExpiresAt?: Instant; providerObservedAt?: Instant
 }
 export interface PaymentQuery extends PageInput {
@@ -364,7 +364,9 @@ export interface Command {
   id: Id; revision: Revision; kind: CommandKind; paymentId?: Id; resource: Ref; authority: Ref
   money?: Money; reason?: string; state: CommandState; attempts: number; admittedAt: Instant; updatedAt: Instant; error?: PublicError
 }
-export interface CommandInput extends Mutation { paymentId: Id; authority: Ref; money?: MoneyInput; procedure?: Ref; reason?: string }
+export interface CommandInput extends Mutation { paymentId: Id; authority: Ref; money?: MoneyInput; procedure?: Ref }
+export interface ReversalInput extends CommandInput { reason: string }
+export interface Governed { procedure?: Ref }                        // approval evidence where policy requires it
 export interface CommandPreviewInput { paymentId: Id; kind: 'capture' | 'void' | 'cancel' | 'refund'; money?: MoneyInput; expectedRevision: Revision; authority: Ref }
 export interface CommandPreview {
   revision: Revision; kind: CommandPreviewInput['kind']; requested?: Money; remaining?: Money
@@ -379,7 +381,7 @@ export interface Evidence {
 }
 export type HistoryEntry = { type: 'command'; command: Command; recordedAt: Instant } | { type: 'evidence'; evidence: Evidence; recordedAt: Instant }
 
-export interface ReturnInput { correlation: string; providerData: Readonly<Record<string, string>> }  // untrusted; correlation single-use
+export interface ReturnInput { id: Id; correlation: string; providerData: Readonly<Record<string, string>> }  // id: payment, method or information session; data untrusted; correlation single-use
 export interface HandoffAction { kind: 'redirect' | 'challenge'; url: string; method: 'GET' | 'POST'; fields?: Readonly<Record<string, string>>; expiresAt: Instant }
 
 export interface SummaryQuery {
@@ -418,7 +420,7 @@ export interface Mandate {
   id: Id; revision: Revision; methodId: Id; payer: Ref; merchant: Ref; source: Ref; status: MandateStatus
   limit?: Money; currency: string; recurring: boolean; cadence?: string; validFrom: Instant; validUntil?: Instant
 }
-export interface MandateRegistration { methodId: Id; source: Ref; consent: Ref; currency: string; limit?: MoneyInput; cadence?: string; validFrom: Instant; validUntil?: Instant; idempotencyKey: string }
+export interface MandateRegistration { methodId: Id; source: Ref; consent: Ref; currency: string; limit?: MoneyInput; cadence?: string; validFrom: Instant; validUntil?: Instant; idempotencyKey: string; procedure?: Ref }
 
 export interface ReconcileInput {
   target: { paymentId: Id } | { connectionId: Id; from: Instant; to: Instant }   // at most 24 hours per window
@@ -448,7 +450,7 @@ export interface PaymentOptions {
   expiresAt: Instant
 }
 export type InformationCategory = 'contact' | 'shipping-address' | 'billing-address'
-export interface InformationRequest { connectionId: Id; categories: readonly InformationCategory[]; source: Ref; purpose: string; idempotencyKey: string }
+export interface InformationRequest { connectionId: Id; categories: readonly InformationCategory[]; source: Ref; purpose: string; returnTarget?: string; idempotencyKey: string }
 export interface InformationSession { id: Id; status: 'action_required' | 'completed' | 'cancelled' | 'expired' | 'unknown'; action?: HandoffAction; expiresAt: Instant }
 export interface InformationResult {
   id: Id; status: 'available' | 'incomplete' | 'unsupported' | 'cancelled' | 'expired' | 'unknown'
@@ -508,7 +510,9 @@ HTTP is optional except the callback and return entry points an enabled provider
 | `dispatchDueWork`, `relayEvents` | None | Registered Scheduler and relay workload identities | all |
 | `exportSubjectData`, `applyHold`, `disposeSubjectData` | None | `rights` | all |
 
-JSON bodies are the inputs above, UTF-8, at most 64 KiB; callbacks at most `callbackMaxBytes`. `GET` has no side effect. Browser mutations require CSRF and session binding. An export response carries the file, `Content-Disposition` and the base64url manifest in `X-Payment-Manifest`. A provider redirect lands on an inert host-owned `GET` page which removes query values and calls the `POST` return.
+JSON bodies are the inputs above, UTF-8, at most 64 KiB; callbacks at most `callbackMaxBytes`. `GET` has no side effect. Browser mutations require CSRF and session binding. An export response carries the file, `Content-Disposition` and the base64url manifest in `X-Payment-Manifest`. `returnTarget` names a `returnOrigins` entry and may be omitted only when exactly one is allowed; no operation accepts a return address. A provider redirect lands on that inert host-owned `GET` page with `id` and `correlation` in its query; the page removes them and calls the `POST` return, passing the remaining provider values as `providerData`.
+
+**Encoding.** `GET` inputs are query parameters: nested fields use dots (`source.id`, `merchant.owner`), arrays repeat the name, and values are the literal strings of §5.3. A path identity is not repeated in the body. Every JSON response is the operation's `Result<T>`; a failed status also carries the Problem Details members at the top level. The client resolves a `Result` for every HTTP answer; a transport failure after sending a mutation resolves `outcome: 'unknown'`, `certainty: 'uncertain'`.
 
 | Status | Meaning |
 |---|---|
@@ -550,13 +554,15 @@ Setup is provider-hosted; only opaque references bound to merchant, payer and ac
 
 Provider events are authenticated before their content is trusted: supported mapping version, size, signature, timestamp and replay rules, merchant binding, event identity, money and references. They are deduplicated by connection and external event identity; the same identity with different content is a security exception. Out-of-order or missing events never regress trusted evidence; conflicts need authenticated current read-back, otherwise `unknown`. Unmatched events are quarantined with minimised fields and never linked by amount or email.
 
-| Task | Every | Behaviour |
+| Task | Every (seconds) | Behaviour |
 |---|---|---|
-| `payment-gateway.reconcile-due` | 1 minute | Pending and unknown items, backoff 30 seconds to 1 hour with jitter, honouring provider throttles |
-| `payment-gateway.reconcile-window` | 1 day (UTC) | Eligible connections, overlapping 48-hour observations, paged |
-| `payment-gateway.expire` | 1 minute | Challenges, authorisations, mandates, connections, information sessions |
-| `payment-gateway.dispute-deadlines` | 1 hour | Daily review; within one hour of a near deadline |
-| `payment-gateway.relay` | 1 minute | Outbox hand-off by stable event identity; never repeats money movement |
+| `payment-gateway.reconcile-due` | 60 | Pending and unknown items, backoff 30 seconds to 1 hour with jitter, honouring provider throttles |
+| `payment-gateway.reconcile-window` | 86400 | Eligible connections, overlapping 48-hour observations, paged |
+| `payment-gateway.expire` | 60 | Challenges, authorisations, mandates, connections, information sessions |
+| `payment-gateway.dispute-deadlines` | 3600 | Daily review; within one hour of a near deadline |
+| `payment-gateway.relay` | 60 | Outbox hand-off by stable event identity; never repeats money movement |
+
+`tasks` is the platform task shape `{ name, every, run }`. One `run(context)` performs a bounded, scoped pass for the workload established from `context`, with internal leases and fences. `dispatchDueWork` is the same pass for a scheduler which supplies an occurrence identity and fence. A host that must classify results maps a completed job to completed, a refusal before any work to retryable or permanent by the error's retry advice, and anything uncertain to unknown.
 
 Tasks are durable, scoped, leased, fenced and idempotent; overlapping work for one payment or window coalesces and missed work resumes. `cancelJob` cancels queued work or stops between pages, never dispatched money movement; required safety reconciliation is rescheduled. An item unresolved after `unknownAlertSeconds`, or an earlier provider deadline, escalates; nothing is finalised without evidence. `retry` reuses the original command and provider key, only while provider safety and current authority are established. `acknowledgeException` records a human note; only qualified reconciliation resolves. Disputes are read-only: Gateway offers no contest or evidence submission.
 
@@ -611,7 +617,7 @@ Checks run in a fixed order and stop at the first failure: shape and limits, aut
 
 ### 7.2 Events
 
-`payment-gateway.` followed by `payment.requested`, `payment.action_required`, `payment.authorised`, `payment.captured`, `payment.declined`, `payment.voided`, `payment.cancelled`, `payment.expired`, `payment.refund_confirmed`, `payment.reversed`, `payment.disputed`, `payment.settlement_observed`, `payment.unknown`, `payment.reconciled`, `payment.corrected`, `connection_changed`, `method_changed`, `mandate_changed` or `exception_changed`.
+`payment-gateway.` followed by `payment.requested`, `payment.action_required`, `payment.authorised`, `payment.captured`, `payment.declined`, `payment.voided`, `payment.cancelled`, `payment.expired`, `payment.refund_confirmed`, `payment.reversed`, `payment.disputed`, `payment.settlement_observed`, `payment.unknown`, `payment.reconciled`, `payment.corrected`, `payment.connection_changed`, `payment.method_changed`, `payment.mandate_changed` or `payment.exception_changed`.
 
 ```ts
 export interface PaymentEvent {
@@ -628,9 +634,11 @@ Events are committed with the change in one transaction, delivered at least once
 
 ### 7.3 Audit, diagnostics and health
 
-Audit assertions, registered as definitions and submitted through `audit`: `connection_changed`, `authority_checked`, `payment_requested`, `capture_requested`, `void_requested`, `cancel_requested`, `refund_requested`, `operation_outcome`, `retry_requested`, `reconciliation_completed`, `exception_acknowledged`, `dispute_observed`, `method_changed`, `mandate_changed`, `information_requested`, `information_disclosed`, `protected_read`, `exported`, `custodian_action`, `access_denied`, `security_incident`, `policy_or_setting_changed`, `recovery_changed`. Each carries identity, scope, actor, action, resource, outcome, time, correlation and policy or settings revisions, never payment credentials or payloads. Assertions are committed to the outbox with the change and submitted until custody is acknowledged.
+Audit assertions (each name prefixed `payment-gateway.`), registered as definitions and submitted through `audit`: `connection_changed`, `authority_checked`, `payment_requested`, `capture_requested`, `void_requested`, `cancel_requested`, `refund_requested`, `operation_outcome`, `retry_requested`, `reconciliation_completed`, `exception_acknowledged`, `dispute_observed`, `method_changed`, `mandate_changed`, `information_requested`, `information_disclosed`, `protected_read`, `exported`, `custodian_action`, `access_denied`, `security_incident`, `policy_or_setting_changed`, `recovery_changed`. Each carries identity, scope, actor, action, resource, outcome, time, correlation and policy or settings revisions, never payment credentials or payloads. Assertions are committed to the outbox with the change and submitted until custody is acknowledged.
 
-Diagnostics codes: `provider_timeout`, `provider_failure`, `callback_rejected`, `event_conflict`, `reconciliation_lag`, `queue_saturated`, `dependency_failure`, `clock_unqualified`, `evidence_delivery_failed`, `configuration_rejected`, `recovery_started`, `recovery_completed`, `unexpected_failure`. Severity: `info` recovery; `warning` retryable outage, throttle, rejected callback, lag or configuration; `error` provider uncertainty, conflict or dependency failure; `critical` cross-scope or integrity failure. Records hold bounded identifiers and counts only. Diagnostics never replace audit evidence and their failure never changes an outcome.
+Diagnostics codes (same prefix): `provider_timeout`, `provider_failure`, `callback_rejected`, `event_conflict`, `reconciliation_lag`, `queue_saturated`, `dependency_failure`, `clock_unqualified`, `evidence_delivery_failed`, `configuration_rejected`, `recovery_started`, `recovery_completed`, `unexpected_failure`. Severity: `info` recovery; `warning` retryable outage, throttle, rejected callback, lag or configuration; `error` provider uncertainty, conflict or dependency failure; `critical` cross-scope or integrity failure. Records hold bounded identifiers and counts only. Diagnostics never replace audit evidence and their failure never changes an outcome.
+
+Metrics, reported as bounded `counts` on diagnostic records and through `getHealth`: admissions by outcome and rail, read and dispatch latency, timeout, decline and unknown counts, oldest unknown, queue, outbox and audit lag, reconciliation coverage, rejected callbacks, throttles and connection readiness. No payer labels or unbounded values.
 
 ```ts
 export type PaymentEventType = `payment-gateway.${string}`     // exactly the names above
@@ -638,6 +646,9 @@ export interface EvidenceDefinition { name: string; version: 1; risk: 'medium' |
 export interface EvidenceAssertion { id: Id; definition: string; version: 1; scope: Scope; actor: Ref; resource: Ref; outcome: Outcome; occurredAt: Instant; correlationId: string; context: Readonly<Record<string, string | number | boolean>> }
 export interface DiagnosticRecord { code: string; severity: 'info' | 'warning' | 'error' | 'critical'; at?: Instant; correlationId?: string; counts?: Readonly<Record<string, number>>; connectionId?: Id }
 export type ErrorCode = `payment-gateway.${string}`            // exactly the codes in §7.1
+export declare const PAYMENT_GATEWAY_LIMITS: {             // exported by …/contracts
+  idempotencyKey: 128; reason: 512; label: 120; pageDefault: 50; pageMaximum: 100; bodyBytes: 65536
+  cursorSeconds: 900; reconcileWindowHours: 24 }
 ```
 
 ## 8. Provider adapters and inbound evidence
@@ -654,11 +665,15 @@ export interface PaymentProviderAdapter {
   lookup(input: AdapterLookup): Promise<AdapterResult>                       // by original identity
   verifyCallback(input: { connection: Connection; body: Uint8Array; headers: Readonly<Record<string, string>>; secret: AdapterSecret }): Promise<{ verified: true; observations: readonly Observation[] } | { verified: false }>
   listObservations(input: { connection: Connection; from: Instant; to: Instant; cursor?: string; secret: AdapterSecret }): Promise<{ observations: readonly Observation[]; cursor?: string; coverage: 'complete' | 'partial' | 'unknown' }>
+  readInformation?(input: AdapterLookup & { categories: readonly InformationCategory[] }): Promise<AdapterInformation>  // required with 'information'
 }
+export interface AdapterInformation { status: InformationResult['status']; contact?: InformationResult['contact']; shippingAddress?: PostalAddress; billingAddress?: PostalAddress }
 export interface AdapterDescription { id: string; provider: string; mappingVersion: string; apiVersion: string; capabilities: ConnectionCapabilities; idempotencyWindowSeconds: number }
 export interface AdapterSecret { use<T>(f: (secret: Uint8Array) => Promise<T>): Promise<T> }
 export interface AdapterCall { connection: Connection; operationKey: string; operation: ConnectionCapabilities['operations'][number] | 'revoke' | 'detach' | 'verify'
-  money?: Money; method?: MethodKind; remote?: string; returnUrl?: string; secret: AdapterSecret; signal: AbortSignal }
+  money?: Money; method?: MethodKind; captureMode?: 'automatic' | 'manual'; finalCapture?: boolean
+  remote?: string; captureRemote?: string; methodRemote?: string; mandateRemote?: string
+  categories?: readonly InformationCategory[]; returnUrl?: string; secret: AdapterSecret; signal: AbortSignal }
 export interface AdapterLookup { connection: Connection; operationKey: string; remote?: string; secret: AdapterSecret; signal: AbortSignal }
 export type AdapterResult =
   | { status: 'confirmed' | 'pending'; observations: readonly Observation[]; remote: string }
@@ -669,6 +684,8 @@ export interface Observation { eventId: string; account: string; kind: Evidence[
 ```
 
 An adapter must pass the operation key to the provider where supported, state its idempotency window, verify the account on every read, report only what it established, and classify anything else `unknown`. It never retries a mutation on its own, stores nothing and logs no payload.
+
+`remote`, `captureRemote`, `methodRemote` and `mandateRemote` are provider references Gateway holds protected; a confirmed method setup or mandate returns its reference as `Observation.remote`, with `data.brand` and `data.last4` only where safe. A dispute observation carries `data.caseId`, `data.status` (the `Dispute` status values), `data.reasonCategory` and, where known, `data.responseDeadline`.
 
 ### 8.2 Inbound evidence
 
@@ -721,9 +738,10 @@ Optional. Paths are under the presentation base path; each screen uses the same 
 | `/payments/transactions`, `/payments/transactions/:id` | `PaymentTransactions` (`transactions`), `PaymentDetail` (`detail`) | List, history, evidence, permitted actions |
 | `/payments/providers` | `PaymentConnections` (`providers`) | Connections and eligibility |
 | `/payments/exceptions`, `/payments/disputes`, `/payments/health` | `PaymentExceptions`, `PaymentDisputes`, `PaymentHealth` | Reconciliation, read-only disputes, health |
-| Embedded | `PayerPaymentPanel` (`payer`) | Props `paymentId`, `returnTo`, `locale?`; emits `outcome`, `cancel` |
-| Embedded, conditional | `PaymentInformationPanel` | Props as `InformationRequest`, `returnTo`; emits `result`, `cancel` |
-| Embedded | `PaymentMethodsPanel` (`methods`), `MandateAdministration` (`mandates`) | Saved methods and mandates |
+| Embedded | `PayerPaymentPanel` (`payer`) | Props `paymentId`, `returnTarget?`, `locale?`; emits `outcome`, `cancel` |
+| Embedded, conditional | `PaymentInformationPanel` | Props `connectionId`, `categories`, `source`, `purpose`, `returnTarget?`, `locale?`; emits `result`, `cancel` |
+| Embedded | `PaymentMethodsPanel` (`methods`) | Own methods and mandates. Props `connectionId?`, `consent?` (adding needs both), `returnTarget?`, `locale?`; emits `changed` |
+| Embedded | `MandateAdministration` (`mandates`) | Merchant mandate registration and revocation. Props `merchant?`, `locale?`; emits `changed` |
 
 ```ts
 export type ScreenName = 'overview' | 'transactions' | 'detail' | 'providers' | 'exceptions' | 'disputes' | 'health' | 'payer' | 'methods' | 'mandates'
@@ -898,13 +916,15 @@ These rules apply to both facets and complete the sections above without changin
 ```ts
 export declare function createPaymentGatewaySubstitute<C>(options: {
   mode: 'test'; ports: Pick<PaymentGatewayPorts<C>, 'resolveCaller' | 'resolveServiceCaller' | 'decide' | 'authority'>
+    & Partial<Pick<PaymentGatewayPorts<C>, 'party' | 'policy' | 'procedure' | 'legal' | 'privacy' | 'settings'>>
   clock: () => Instant; script?: readonly ScriptedOutcome[]
 }): PaymentGateway<C> & { control: SubstituteControl }
 export interface ScriptedOutcome { operation: string; result: AdapterResult['status'] | 'unavailable' | 'timeout' }
-export interface SubstituteControl { observe(o: Observation & { connectionId: Id }): Promise<void>; advance(seconds: number): void; fail(port: string, mode: 'unavailable' | 'unknown' | null): void; reset(): void }
+export declare const PAYMENT_GATEWAY_VECTORS: readonly { id: string; given: string; expect: string }[]   // §13.2
+export interface SubstituteControl { configure(values: SettingValues): void; observe(o: Observation & { connectionId: Id }): Promise<void>; advance(seconds: number): void; fail(port: string, mode: 'unavailable' | 'unknown' | null): void; reset(): void }
 ```
 
-Exported only from `…/testing`, refused outside a test configuration and never a production fallback. It keeps state in memory, moves no money, contacts no provider, and must reproduce this contract: validation, permission and scope denial, isolation, idempotency, revisions, reservations, state transitions, uncertainty, expiry, events and facet projections. It defines no behaviour of its own. Consumers may write narrower stubs from §5 and §12 under the same rules.
+Exported only from `…/testing`, refused outside a test configuration and never a production fallback. It keeps state in memory, moves no money, contacts no provider, and must reproduce this contract: validation, permission and scope denial, isolation, idempotency, revisions, reservations, state transitions, uncertainty, expiry, events and facet projections. An optional port left out is replaced by a qualified test fact which `control.fail` can withdraw; it has no `policy` or `procedure` requirement unless supplied. It defines no behaviour of its own. Consumers may write narrower stubs from §5 and §12 under the same rules.
 
 ### 13.2 Conformance vectors
 
@@ -963,5 +983,6 @@ None of these blocks independent implementation or consumption against this cont
 | 6 | Billing | Its `TypedQualificationPort` uses its own intent and receipt shapes | Billing-owned mapping: intent identity to `idempotencyKey`, snapshot digest to `source.digest` |
 | 7 | Accounting | Its contract expects Gateway to call `recordFact` and `getSourceStatus` | Gateway does not. Accounting consumes events and `getMovementEvidence` |
 | 8 | Subscription | Facet `refund` has no procedure field; three scope kinds have no Gateway equivalent | Procedure resolved through the port; those scopes refused |
-| 9 | Scheduler | Its handler declaration differs from the `tasks` shape | Host maps `tasks` to Scheduler handlers |
-| 10 | Infrastructure | No catalogued resource for secret custody, key custody or controlled egress on every target | Live composition needs an approved resource |
+| 9 | Scheduler | Its contribution also expects source-owned handler bindings, which this contract does not declare | `tasks` run on any scheduler; Scheduler handler registration needs agreement |
+| 10 | Booking | Its `paymentGateway.verify` port has its own request and fact shapes | Booking-owned mapping from the Booking facet |
+| 11 | Infrastructure | No catalogued resource for secret custody, key custody or controlled egress on every target | Live composition needs an approved resource |
