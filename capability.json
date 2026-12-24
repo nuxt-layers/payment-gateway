@@ -1,0 +1,358 @@
+{
+  "schemaVersion": "1",
+  "name": "@nuxt-layers/payment-gateway",
+  "version": "0.0.0",
+  "classification": "domain",
+  "status": "target-contract",
+  "provides": [
+    {
+      "capability": "PaymentGateway",
+      "contractVersion": "1",
+      "interfaces": [
+        "payment-initiation",
+        "payment-capture",
+        "payment-refund",
+        "payment-reconciliation",
+        "payment-connections",
+        "payment-methods",
+        "payment-queries",
+        "payment-report-source",
+        "payment-portability",
+        "payment-provider-adapter",
+        "payment-tasks",
+        "payment-events",
+        "payment-http",
+        "payment-health",
+        "payment-settings",
+        "payment-errors",
+        "payment-presentation",
+        "help-resources",
+        "internationalisation-resources",
+        "payment-policy-definitions"
+      ]
+    }
+  ],
+  "requires": [
+    {
+      "capability": "IAMIntegration",
+      "contractVersion": "^1",
+      "optional": false,
+      "interfaces": [
+        "caller-resolution",
+        "access-decision-port"
+      ],
+      "purpose": "Trusted caller and scoped decisions."
+    },
+    {
+      "capability": "Party",
+      "contractVersion": "^1",
+      "optional": false,
+      "interfaces": [
+        "party-reference",
+        "representation-evidence"
+      ],
+      "purpose": "Legal merchant and representation."
+    },
+    {
+      "capability": "Verification",
+      "contractVersion": null,
+      "contractStatus": "unpublished",
+      "optional": true,
+      "interfaces": [
+        "qualified-finding"
+      ],
+      "purpose": "Independent findings where required."
+    },
+    {
+      "capability": "Configuration",
+      "contractVersion": "^2",
+      "optional": false,
+      "interfaces": [
+        "setting-declaration",
+        "effective-settings"
+      ],
+      "purpose": "Governed settings."
+    },
+    {
+      "capability": "UUIDGenerator",
+      "contractVersion": "^1",
+      "optional": false,
+      "interfaces": [
+        "generate-uuid",
+        "validate-uuid"
+      ],
+      "purpose": "Owned identities."
+    },
+    {
+      "capability": "Clock",
+      "contractVersion": "^1",
+      "optional": false,
+      "interfaces": [
+        "current-time",
+        "temporal-validation",
+        "temporal-arithmetic"
+      ],
+      "purpose": "Qualified time and expiry."
+    },
+    {
+      "capability": "ErrorNormalisation",
+      "contractVersion": "^1",
+      "optional": false,
+      "interfaces": [
+        "normalise-error"
+      ],
+      "purpose": "Error catalogue and safe projection."
+    },
+    {
+      "capability": "Audit",
+      "contractVersion": "^1",
+      "optional": false,
+      "interfaces": [
+        "evidence-intake",
+        "evidence-definition"
+      ],
+      "purpose": "Evidence custody."
+    },
+    {
+      "capability": "Logging",
+      "contractVersion": "^1",
+      "optional": false,
+      "interfaces": [
+        "diagnostic-intake"
+      ],
+      "purpose": "Safe diagnostics."
+    },
+    {
+      "capability": "LegalCompliance",
+      "contractVersion": "^1",
+      "optional": false,
+      "interfaces": [
+        "qualified-constraint",
+        "hold-instruction",
+        "privacy-custodian"
+      ],
+      "purpose": "Constraints, holds and disposition."
+    },
+    {
+      "capability": "Privacy",
+      "contractVersion": "^1",
+      "optional": false,
+      "interfaces": [
+        "disclosure-constraint",
+        "retention-coordination"
+      ],
+      "purpose": "Disclosure and retention."
+    },
+    {
+      "capability": "Integrations",
+      "contractVersion": "^1",
+      "optional": false,
+      "interfaces": [
+        "provider-operation",
+        "callback-intake",
+        "synchronisation"
+      ],
+      "purpose": "External provider transport and evidence delivery."
+    },
+    {
+      "capability": "Integrations",
+      "contractVersion": null,
+      "contractStatus": "unpublished",
+      "optional": false,
+      "interfaces": [
+        "adapter-registration"
+      ],
+      "purpose": "Payment adapter registration."
+    },
+    {
+      "capability": "MessageQueue",
+      "contractVersion": "^1",
+      "optional": false,
+      "interfaces": [
+        "message-handoff"
+      ],
+      "purpose": "Committed event delivery."
+    },
+    {
+      "capability": "Scheduler",
+      "contractVersion": "^1",
+      "optional": false,
+      "interfaces": [
+        "schedule-registration",
+        "occurrence-dispatch"
+      ],
+      "purpose": "Scheduled reconciliation and expiry."
+    },
+    {
+      "capability": "Cryptographic",
+      "contractVersion": "^1",
+      "optional": false,
+      "interfaces": [
+        "content-digests",
+        "authenticated-encryption"
+      ],
+      "purpose": "Commitments and protected values."
+    },
+    {
+      "capability": "Policy",
+      "contractVersion": "^1",
+      "optional": true,
+      "interfaces": [
+        "policy-definition-intake",
+        "policy-evaluation",
+        "policy-representation"
+      ],
+      "purpose": "Required where governed constraints are not confirmed absent."
+    },
+    {
+      "capability": "Workflow",
+      "contractVersion": "^1",
+      "optional": true,
+      "interfaces": [
+        "procedure-requirement-evidence",
+        "approval-outcome"
+      ],
+      "purpose": "Required where a binding procedure applies."
+    },
+    {
+      "capability": "ThemeManagement",
+      "contractVersion": "^1",
+      "optional": true,
+      "interfaces": [
+        "effective-theme"
+      ],
+      "purpose": "Presentation mode."
+    },
+    {
+      "capability": "UI",
+      "contractVersion": "^1",
+      "optional": true,
+      "interfaces": [
+        "component-library"
+      ],
+      "purpose": "Presentation mode."
+    },
+    {
+      "capability": "Help",
+      "contractVersion": "^1",
+      "optional": true,
+      "interfaces": [
+        "contextual-help"
+      ],
+      "purpose": "Contextual help."
+    },
+    {
+      "capability": "Reporting",
+      "contractVersion": "^1",
+      "optional": true,
+      "interfaces": [
+        "report-query"
+      ],
+      "purpose": "Advanced reporting."
+    },
+    {
+      "capability": "Localisation",
+      "contractVersion": "^1",
+      "optional": true,
+      "interfaces": [
+        "translation-request"
+      ],
+      "purpose": "External translation."
+    }
+  ],
+  "ports": [
+    {
+      "port": "resolveCaller",
+      "optional": false,
+      "purpose": "Verified caller."
+    },
+    {
+      "port": "resolveServiceCaller",
+      "optional": false,
+      "purpose": "Verified workload for consumer facets."
+    },
+    {
+      "port": "decide",
+      "optional": false,
+      "purpose": "Access decisions."
+    },
+    {
+      "port": "time",
+      "optional": false,
+      "purpose": "Qualified time."
+    },
+    {
+      "port": "settings",
+      "optional": false,
+      "purpose": "Declared and effective settings."
+    },
+    {
+      "port": "party",
+      "optional": false,
+      "purpose": "Legal party and representation."
+    },
+    {
+      "port": "verification",
+      "optional": true,
+      "purpose": "Independent findings."
+    },
+    {
+      "port": "authority",
+      "optional": true,
+      "purpose": "Source authority; required for collection and reversal."
+    },
+    {
+      "port": "secrets",
+      "optional": false,
+      "purpose": "Protected provider credentials."
+    },
+    {
+      "port": "keys",
+      "optional": false,
+      "purpose": "Encryption and digests."
+    },
+    {
+      "port": "audit",
+      "optional": false,
+      "purpose": "Evidence custody."
+    },
+    {
+      "port": "diagnostics",
+      "optional": false,
+      "purpose": "Safe diagnostics."
+    },
+    {
+      "port": "legal",
+      "optional": false,
+      "purpose": "Legal constraints."
+    },
+    {
+      "port": "privacy",
+      "optional": false,
+      "purpose": "Privacy constraints."
+    },
+    {
+      "port": "events",
+      "optional": false,
+      "purpose": "Event hand-off."
+    },
+    {
+      "port": "policy",
+      "optional": true,
+      "purpose": "Governed policy evaluation."
+    },
+    {
+      "port": "procedure",
+      "optional": true,
+      "purpose": "Approval outcomes."
+    }
+  ],
+  "publicExports": [
+    ".",
+    "./server",
+    "./contracts",
+    "./client",
+    "./testing",
+    "./migrations"
+  ]
+}
