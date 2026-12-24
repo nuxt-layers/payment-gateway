@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "artefact": "payment-gateway",
+  "requirements": [
+    {
+      "id": "application-postgresql",
+      "kind": "database",
+      "port": "database",
+      "contract": "CONTRACT.md",
+      "compatibility": "PostgreSQL 18; pg-compatible pool; owned schema payment_gateway with separate migration and runtime roles, forced row security and transactional outbox; no loss of acknowledged commands on restart; disaster recovery point at most 15 minutes and recovery time at most 4 hours",
+      "optional": false,
+      "failureBehavior": "No ephemeral substitution; refuse affected operations and report uncertain commitments for reconciliation."
+    },
+    {
+      "id": "host-utc-assurance",
+      "kind": "utc-synchronisation",
+      "port": "time",
+      "contract": "CONTRACT.md",
+      "compatibility": "UTC synchronisation with separate assurance evidence for each reading; host-supplied",
+      "optional": false,
+      "failureBehavior": "Refuse new time-sensitive effects; record observed external facts as time-unqualified."
+    },
+    {
+      "id": "provider-secrets",
+      "kind": "secret",
+      "port": "secrets",
+      "contract": "CONTRACT.md",
+      "compatibility": "Versioned protected storage of provider credentials resolved per use; never exposed to configuration, records or logs",
+      "optional": false,
+      "failureBehavior": "Refuse provider operations for the affected connection."
+    },
+    {
+      "id": "key-custody",
+      "kind": "key-custody",
+      "port": "keys",
+      "contract": "CONTRACT.md",
+      "compatibility": "Custody of scope-bound keys for authenticated encryption and digests, with rotation and recovery",
+      "optional": false,
+      "failureBehavior": "Refuse operations that protect or read protected values."
+    },
+    {
+      "id": "provider-egress",
+      "kind": "https-egress",
+      "port": "adapters",
+      "contract": "CONTRACT.md",
+      "compatibility": "TLS egress to allowlisted provider hosts, directly or through Integrations",
+      "optional": true,
+      "failureBehavior": "Leave dispatched work unknown and refuse new provider effects.",
+      "absenceBehavior": "No live or sandbox provider operation; records remain readable."
+    },
+    {
+      "id": "payment-ingress",
+      "kind": "https-ingress",
+      "port": "intakeProviderEvent",
+      "contract": "CONTRACT.md",
+      "compatibility": "Public TLS ingress for signed provider callbacks and allowlisted customer returns",
+      "optional": true,
+      "failureBehavior": "Reconcile by authenticated read-back.",
+      "absenceBehavior": "Modes relying on callbacks or customer return are not enabled; Integrations delivery and scheduled read-back may supply evidence."
+    }
+  ]
+}
